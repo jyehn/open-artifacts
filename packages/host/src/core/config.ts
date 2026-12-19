@@ -70,14 +70,15 @@ export function parseConfig(env: Record<string, string | undefined>): HostConfig
   const allowHttp = parseBoolean('OA_ALLOW_HTTP', value('OA_ALLOW_HTTP') ?? 'false');
   const appOrigin = parseOrigin('OA_APP_ORIGIN', value('OA_APP_ORIGIN') ?? DEFAULT_APP_ORIGIN, allowHttp);
   const contentOrigin = parseContentOrigin(value('OA_CONTENT_ORIGIN') ?? DEFAULT_CONTENT_ORIGIN, allowHttp);
-  const contentSameSite = parseBoolean('OA_CONTENT_SAME_SITE', value('OA_CONTENT_SAME_SITE') ?? 'false');
+  const sameSiteMode = parseContentSameSite(value('OA_CONTENT_SAME_SITE') ?? 'false', appOrigin, contentOrigin);
+  const contentSameSite = sameSiteMode === 'true';
   const hostProblem = contentHostProblem(appOrigin, contentOrigin);
   if (hostProblem) throw new ConfigError('OA_CONTENT_ORIGIN', hostProblem);
-  if (!contentSameSite && siteOf(new URL(appOrigin)) === siteOf(new URL(contentOrigin.replace('{id}', 'art-0000000000')))) {
+  if (sameSiteMode === 'false' && siteOf(new URL(appOrigin)) === siteOf(new URL(contentOrigin.replace('{id}', 'art-0000000000')))) {
     throw new ConfigError(
       'OA_CONTENT_ORIGIN',
       `must be a different site from OA_APP_ORIGIN (${appOrigin}), so that artifact pages cannot reach the session cookie: use another registrable domain. ` +
-        `With only one domain, OA_CONTENT_SAME_SITE=true allows it, at a cost: read "One domain for both" in docs/hosting.md first.`,
+        `With only one domain, OA_CONTENT_SAME_SITE=true (or full on https sibling hosts) allows it, at a cost: read "One domain for both" in docs/hosting.md first.`,
     );
   }
 
@@ -234,6 +235,22 @@ function parseBoolean(variable: string, text: string): boolean {
   if (['true', '1', 'yes', 'on'].includes(lower)) return true;
   if (['false', '0', 'no', 'off'].includes(lower)) return false;
   throw new ConfigError(variable, `must be true or false, not "${text}".`);
+}
+
+function parseContentSameSite(text: string, appOrigin: string, contentOrigin: string): 'false' | 'true' | 'full' {
+  const lower = text.toLowerCase();
+  if (lower === 'full') {
+    const appUrl = new URL(appOrigin);
+    if (appUrl.protocol !== 'https:') {
+      throw new ConfigError('OA_CONTENT_SAME_SITE', 'full requires an https OA_APP_ORIGIN so __Host- cookies are enforced.');
+    }
+    const contentParent = new URL(contentOrigin.replace('{id}', 'art-0000000000')).hostname.toLowerCase().split('.').slice(1).join('.');
+    if (appUrl.hostname.toLowerCase() === contentParent) {
+      throw new ConfigError('OA_CONTENT_SAME_SITE', `full requires OA_APP_ORIGIN (${appUrl.hostname}) to be a sibling subdomain, not the content parent domain (${contentParent}).`);
+    }
+    return 'full';
+  }
+  return parseBoolean('OA_CONTENT_SAME_SITE', text) ? 'true' : 'false';
 }
 
 function parseSignup(text: string): SignupPolicy {

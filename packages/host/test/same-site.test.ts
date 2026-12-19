@@ -57,6 +57,27 @@ describe('OA_CONTENT_SAME_SITE', () => {
     }
   });
 
+  it('supports OA_CONTENT_SAME_SITE=full on https sibling hosts while keeping pages and types enabled', () => {
+    const config = parseConfig({
+      OA_SIGNING_KEYS: KEY,
+      OA_CONTENT_SAME_SITE: 'full',
+      OA_APP_ORIGIN: 'https://oa.example.com',
+      OA_CONTENT_ORIGIN: 'https://{id}.example.com',
+    });
+    assert.equal('contentSameSite' in config, false);
+    assert.equal(config.typesPublish, 'admins');
+    fails(
+      { OA_APP_ORIGIN: 'https://example.com', OA_CONTENT_ORIGIN: 'https://{id}.example.com', OA_CONTENT_SAME_SITE: 'full' },
+      'OA_CONTENT_SAME_SITE',
+      /sibling subdomain/,
+    );
+    fails(
+      { OA_APP_ORIGIN: 'http://oa.localhost:4900', OA_CONTENT_ORIGIN: 'http://{id}.localhost:4900', OA_CONTENT_SAME_SITE: 'full' },
+      'OA_CONTENT_SAME_SITE',
+      /requires an https/,
+    );
+  });
+
   it('is off by default, and the refusal then names the setting and the guide section', () => {
     assert.equal('contentSameSite' in parseConfig({ OA_SIGNING_KEYS: KEY }), false);
     assert.equal('contentSameSite' in parseConfig({ OA_SIGNING_KEYS: KEY, OA_CONTENT_SAME_SITE: 'false' }), false);
